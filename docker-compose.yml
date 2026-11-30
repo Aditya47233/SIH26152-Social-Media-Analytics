@@ -1,0 +1,9 @@
+services:
+  app:
+    build: .
+    ports: ["8000:8000"]
+    environment:
+      - TELEGRAM_BOT_TOKEN=${TELEGRAM_BOT_TOKEN:-}
+      - X_BEARER_TOKEN=${X_BEARER_TOKEN:-}
+      - DB_PATH=/data/analytics.db
+    volumes: ["./data:/data"]
