@@ -1,0 +1,8 @@
+author,date,text,location,bio,platform,reply_to
+asha,2026-11-28 09:10:00,"Worried about the new #CyberAlert, could be a serious breach",Delhi,"22 y/o student",X,
+ravi,2026-11-28 11:30:00,"Proud of the security team handling #CyberAlert thanks!",Mumbai,"Software engineer",X,asha
+meera,2026-11-29 08:05:00,"Oh great another #CyberAlert. Yeah right we are totally secure",Bhopal,"Journalist",Telegram,ravi
+kabir,2026-11-29 14:45:00,"Love the #DigitalIndia progress amazing work",Chennai,"Founder | fintech",X,
+asha,2026-11-30 10:20:00,"#CyberAlert is a disaster I am against this negligence",Delhi,"22 y/o student",X,meera
+ravi,2026-11-30 16:40:00,"Excited for the #AIforAll launch finally!",Mumbai,"Software engineer",X,kabir
+meera,2026-12-01 07:15:00,"#CyberAlert update: support the new advisory and stay safe",Bhopal,"Journalist",Telegram,asha

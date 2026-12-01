@@ -1,4 +1,4 @@
-import os, re, random, sqlite3
+import csv, io, json, os, re, random, sqlite3
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -28,9 +28,6 @@ def init():
          bio TEXT, location TEXT, text TEXT, ts TEXT, reply_to TEXT, score REAL, emotion TEXT)""")
     q("CREATE INDEX IF NOT EXISTS i_ts ON posts(ts)")
 
-@app.on_event("startup")
-def _s(): init()
-
 # ---------- NLP (rule-based, dependency-free; swap analyze() for a transformer if desired) ----------
 POS = set("good great love amazing excellent support proud happy win best thanks congrats brilliant hope secure".split())
 NEG = set("bad terrible hate awful worst fail angry against corrupt disaster fraud scam shame sad breach risk".split())
@@ -57,6 +54,17 @@ def pdt(s):
 
 def now(): return datetime.now(timezone.utc).replace(tzinfo=None)
 
+def safe_ts(s):
+    if not s: return now().isoformat()
+    try: return pdt(str(s)).isoformat()
+    except Exception: pass
+    for f in ("%a %b %d %H:%M:%S %z %Y", "%d-%m-%Y %H:%M", "%d/%m/%Y %H:%M", "%m/%d/%Y %H:%M", "%d-%m-%Y", "%d/%m/%Y", "%m/%d/%Y"):
+        try:
+            d = datetime.strptime(str(s), f)
+            return (d.astimezone(timezone.utc).replace(tzinfo=None) if d.tzinfo else d).isoformat()
+        except Exception: pass
+    return now().isoformat()
+
 class Post(BaseModel):
     platform: str = "X"
     author: str
@@ -70,7 +78,7 @@ def add_posts(items):
     rows = []
     for p in items:
         s, e = analyze(p["text"])
-        ts = pdt(p["ts"]).isoformat() if p.get("ts") else now().isoformat()
+        ts = safe_ts(p.get("ts"))
         rows.append((p.get("platform", "X"), p["author"], p.get("bio", ""), p.get("location", ""), p["text"], ts, p.get("reply_to"), s, e))
     q("INSERT INTO posts(platform,author,bio,location,text,ts,reply_to,score,emotion) VALUES(?,?,?,?,?,?,?,?,?)", many=rows)
     return len(rows)
@@ -87,6 +95,46 @@ def health(): return {"status": "ok", "posts": q("SELECT COUNT(*) n FROM posts")
 @app.post("/api/ingest")
 def ingest(posts: List[Post]):
     return {"ingested": add_posts([p.model_dump() for p in posts])}
+
+FIELDS = {"text": ["text", "tweet", "content", "message", "body", "full_text", "comment", "post"],
+          "author": ["author", "user", "username", "screen_name", "handle", "user_name"],
+          "ts": ["ts", "date", "created_at", "timestamp", "time", "datetime"],
+          "bio": ["bio", "description", "user_description"], "location": ["location", "user_location"],
+          "platform": ["platform", "source"], "reply_to": ["reply_to", "in_reply_to", "in_reply_to_screen_name"]}
+
+def norm_rows(rows):
+    out = []
+    for r in rows:
+        low = {str(k).strip().lower(): v for k, v in r.items() if k}
+        def g(f): return next((str(low[k]).strip() for k in FIELDS[f] if low.get(k) not in (None, "")), "")
+        if not g("text"): continue
+        out.append({"text": g("text"), "author": g("author") or "unknown", "ts": g("ts") or None, "bio": g("bio"),
+                    "location": g("location"), "platform": g("platform") or "Upload", "reply_to": g("reply_to") or None})
+    return out
+
+class Upload(BaseModel):
+    filename: str = ""
+    content: str
+
+@app.post("/api/upload")
+def upload(u: Upload):
+    """CSV or JSON of real posts. Needs a text/tweet/content column; author, date, bio, location, reply_to are optional."""
+    if len(u.content) > 20_000_000: raise HTTPException(413, "file too large (max about 20 MB)")
+    c = u.content.lstrip("\ufeff")
+    try:
+        if u.filename.lower().endswith(".json") or c.lstrip().startswith(("[", "{")):
+            d = json.loads(c); rows = d if isinstance(d, list) else d.get("posts", [d])
+        else:
+            rows = list(csv.DictReader(io.StringIO(c)))
+    except Exception as e:
+        raise HTTPException(400, f"could not parse file: {e}")
+    items = norm_rows([r for r in rows if isinstance(r, dict)])[:20000]
+    if not items: raise HTTPException(400, "no usable rows: the file needs a text/tweet/content column")
+    return {"ingested": add_posts(items)}
+
+@app.get("/api/posts")
+def posts(limit: int = 15):
+    return q("SELECT platform,author,text,ts,score,emotion FROM posts ORDER BY ts DESC LIMIT ?", (max(1, min(limit, 100)),))
 
 @app.post("/api/collect/{platform}")
 def collect(platform: str, query: str = "India"):

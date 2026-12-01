@@ -25,3 +25,11 @@ def test_collectors_need_keys():
     os.environ.pop("TELEGRAM_BOT_TOKEN", None)
     assert c.post("/api/collect/telegram").status_code == 400
     assert c.post("/api/collect/foo").status_code == 404
+
+def test_upload_csv_and_json():
+    c.post("/api/reset")
+    csv_text = "author,date,text\nz,2026-11-30 10:00:00,I love this #Win\nq,30/11/2026,Terrible #Fail\n"
+    assert c.post("/api/upload", json={"filename": "a.csv", "content": csv_text}).json()["ingested"] == 2
+    assert c.post("/api/upload", json={"filename": "a.json", "content": '[{"tweet":"great day","user":"u"}]'}).json()["ingested"] == 1
+    assert c.post("/api/upload", json={"filename": "x.csv", "content": "a,b\n1,2\n"}).status_code == 400
+    assert len(c.get("/api/posts").json()) == 3
