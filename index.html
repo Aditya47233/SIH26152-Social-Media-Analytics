@@ -1,56 +1,181 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>SIH26152 Social Media Analytics</title>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
-<style>
-:root{--bg:#0d1117;--card:#161b22;--fg:#e6edf3;--mut:#8b949e;--acc:#58a6ff;--bd:#30363d}
-*{box-sizing:border-box}body{margin:0;font:14px system-ui,sans-serif;background:var(--bg);color:var(--fg)}
-header{display:flex;justify-content:space-between;align-items:center;padding:14px 20px;border-bottom:1px solid var(--bd);flex-wrap:wrap;gap:8px}
-h1{font-size:17px;margin:0}button{background:var(--acc);color:#04111f;border:0;border-radius:6px;padding:8px 12px;font-weight:600;cursor:pointer;margin-left:6px}
-button.s{background:#30363d;color:var(--fg)}
-main{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:14px;padding:14px}
-.card{background:var(--card);border:1px solid var(--bd);border-radius:10px;padding:14px;min-width:0}
-.card h2{font-size:12px;color:var(--mut);margin:0 0 10px;text-transform:uppercase;letter-spacing:.06em}
-table{width:100%;border-collapse:collapse}td,th{padding:5px;border-bottom:1px solid var(--bd);text-align:left}
-.kpi{display:flex;gap:24px}.kpi b{font-size:24px;display:block}.mut{color:var(--mut)}
-</style></head><body>
-<header><h1>SOCIAL MEDIA ANALYTICS <span class="mut">(ONEORIOS)</span></h1>
-<div><button onclick="seed()">Load demo data</button><button onclick="$('f').click()">Upload CSV/JSON</button><input id="f" type="file" accept=".csv,.json" hidden onchange="up(this)"><button class="s" onclick="reset()">Reset</button><button class="s" onclick="load()">Refresh</button></div></header>
-<main>
-<div class="card"><h2>Overview</h2><div class="kpi"><div><b id="k1">0</b>posts</div><div><b id="k2">0</b>avg sentiment</div><div><b id="k3">0</b>users</div></div>
-<p class="mut" id="msg">No data yet. Click “Load demo data” (synthetic) or POST to /api/ingest.</p></div>
-<div class="card"><h2>Sentiment over time</h2><canvas id="c1"></canvas></div>
-<div class="card"><h2>Emotions</h2><canvas id="c2"></canvas></div>
-<div class="card"><h2>Trending (velocity)</h2><table id="tr"></table></div>
-<div class="card"><h2>Demographics: age</h2><canvas id="c3"></canvas></div>
-<div class="card"><h2>Demographics: location / interests</h2><canvas id="c4"></canvas></div>
-<div class="card" style="grid-column:1/-1"><h2>Latest posts</h2><table id="ps"></table></div>
-<div class="card" style="grid-column:1/-1"><h2>Influence network <span class="mut" id="nt"></span></h2><canvas id="net" width="900" height="420" style="width:100%"></canvas><div id="sp" class="mut"></div></div>
-</main>
-<script>
-const $=i=>document.getElementById(i),ch={};
-const chart=(i,c)=>{ch[i]&&ch[i].destroy();ch[i]=new Chart($(i),c)};
-const j=async(u,o)=>{const r=await fetch(u,o);if(!r.ok)throw new Error(await r.text());return r.json()};
-const col=["#58a6ff","#3fb950","#f85149","#d29922","#bc8cff","#39c5cf","#db61a2","#8b949e"];
-const bar=(i,o,t)=>chart(i,{type:t||"bar",data:{labels:Object.keys(o),datasets:[{data:Object.values(o),backgroundColor:col}]},options:{plugins:{legend:{display:t==="doughnut"}}}});
-const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-async function up(i){const f=i.files[0];if(!f)return;try{const r=await j("/api/upload",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({filename:f.name,content:await f.text()})});alert("Loaded "+r.ingested+" posts");load()}catch(e){alert("Upload failed: "+e.message)}i.value=""}
-async function seed(){await j("/api/seed",{method:"POST"});load()}
-async function reset(){await j("/api/reset",{method:"POST"});load()}
-async function load(){
- const [s,d,t,n,ps]=await Promise.all([j("/api/sentiment"),j("/api/demographics"),j("/api/trends"),j("/api/network"),j("/api/posts")]);
- $("k1").textContent=s.total;$("k2").textContent=s.avg;$("k3").textContent=d.users;$("msg").style.display=s.total?"none":"block";
- chart("c1",{type:"line",data:{labels:s.timeline.map(x=>x.day),datasets:[{label:"avg sentiment",data:s.timeline.map(x=>x.avg),borderColor:col[0],tension:.3}]}});
- bar("c2",s.emotions,"doughnut");bar("c3",d.age);
- const mix={};Object.entries(d.location).forEach(([k,v])=>mix[k]=v);Object.entries(d.interests).forEach(([k,v])=>mix["♦ "+k]=v);bar("c4",mix);
- $("tr").innerHTML="<tr><th>Tag</th><th>Recent</th><th>Prev</th><th>Velocity</th><th>Next(proj)</th></tr>"+t.map(x=>`<tr><td>${x.tag} ${x.rising?"🔺":""}</td><td>${x.recent}</td><td>${x.previous}</td><td>${x.velocity}</td><td>${x.projected_next}</td></tr>`).join("");
- $("ps").innerHTML="<tr><th>Platform</th><th>Author</th><th>Post</th><th>Score</th><th>Emotion</th></tr>"+ps.map(x=>`<tr><td>${esc(x.platform)}</td><td>${esc(x.author)}</td><td>${esc(x.text.slice(0,110))}</td><td>${x.score}</td><td>${esc(x.emotion)}</td></tr>`).join("");
- draw(n)}
-function draw(n){const c=$("net"),g=c.getContext("2d");g.clearRect(0,0,c.width,c.height);$("nt").textContent=n.tag?"· spread of "+n.tag:"";
- $("sp").textContent=n.spread.length?"Spread (earlier → later adopter): "+n.spread.slice(0,6).map(x=>`${x.source}→${x.target} (${x.lag_hours}h)`).join(", "):"";
- if(!n.nodes.length)return;const P={},N=n.nodes.sort((a,b)=>b.rank-a.rank);
- N.forEach((v,i)=>{const a=2*Math.PI*i/N.length,r=i<5?60:170;P[v.id]=[450+r*1.8*Math.cos(a),210+r*Math.sin(a)*1.1]});
- g.strokeStyle="#30363d";n.edges.forEach(e=>{if(P[e.source]&&P[e.target]){g.beginPath();g.moveTo(...P[e.source]);g.lineTo(...P[e.target]);g.stroke()}});
- const mx=N[0].rank;N.forEach((v,i)=>{g.fillStyle=i<5?"#f85149":"#58a6ff";g.beginPath();g.arc(...P[v.id],4+12*v.rank/mx,0,7);g.fill();
-  if(i<8){g.fillStyle="#e6edf3";g.fillText(v.id,P[v.id][0]+8,P[v.id][1]-8)}})}
-load();
-</script></body></html>
+```html
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <title>SIH26152 Social Media Analytics</title>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+    <style>
+        :root {
+            --bg: #0d1117;
+            --card: #161b22;
+            --fg: #e6edf3;
+            --mut: #8b949e;
+            --acc: #58a6ff;
+            --bd: #30363d;
+        }
+
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font: 14px system-ui, sans-serif;
+            background: var(--bg);
+            color: var(--fg);
+        }
+
+        header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 14px 20px;
+            border-bottom: 1px solid var(--bd);
+            flex-wrap: wrap;
+            gap: 8px;
+        }
+
+        h1 {
+            font-size: 17px;
+            margin: 0;
+        }
+
+        button {
+            background: var(--acc);
+            color: #04111f;
+            border: 0;
+            border-radius: 6px;
+            padding: 8px 12px;
+            font-weight: 600;
+            cursor: pointer;
+            margin-left: 6px;
+        }
+
+        button.s {
+            background: #30363d;
+            color: var(--fg);
+        }
+
+        main {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+            gap: 14px;
+            padding: 14px;
+        }
+
+        .card {
+            background: var(--card);
+            border: 1px solid var(--bd);
+            border-radius: 10px;
+            padding: 14px;
+            min-width: 0;
+        }
+
+        .card h2 {
+            font-size: 12px;
+            color: var(--mut);
+            margin: 0 0 10px;
+            text-transform: uppercase;
+            letter-spacing: .06em;
+        }
+
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+
+        td,
+        th {
+            padding: 5px;
+            border-bottom: 1px solid var(--bd);
+            text-align: left;
+        }
+
+        .kpi {
+            display: flex;
+            gap: 24px;
+        }
+
+        .kpi b {
+            font-size: 24px;
+            display: block;
+        }
+
+        .mut {
+            color: var(--mut);
+        }
+    </style>
+</head>
+
+<body>
+
+    <header>
+        <h1>
+            SOCIAL MEDIA ANALYTICS
+            <span class="mut">(ONEORIOS)</span>
+        </h1>
+
+        <div>
+            <button onclick="seed()">Load demo data</button>
+
+            <button onclick="$('f').click()">Upload CSV/JSON</button>
+
+            <input
+                id="f"
+                type="file"
+                accept=".csv,.json"
+                hidden
+                onchange="up(this)"
+            >
+
+            <button class="s" onclick="reset()">Reset</button>
+            <button class="s" onclick="load()">Refresh</button>
+        </div>
+    </header>
+
+    <main>
+
+        <div class="card">
+            <h2>Overview</h2>
+
+            <div class="kpi">
+                <div>
+                    <b id="k1">0</b>
+                    posts
+                </div>
+
+                <div>
+                    <b id="k2">0</b>
+                    avg sentiment
+                </div>
+
+                <div>
+                    <b id="k3">0</b>
+                    users
+                </div>
+            </div>
+
+            <p class="mut" id="msg">
+                No data yet. Click “Load demo data” (synthetic)
+                or POST to /api/ingest.
+            </p>
+        </div>
+
+        <div class="card">
+            <h2>Sentiment over time</h2>
+            <canvas id="c1"></canvas>
+        </div>
+
+        <div class="card">
+            <h2>Emotions</h2>
+            <canvas id="c2"></canvas>
+        </div>
+
+        <div class="card">
+            <h2>
